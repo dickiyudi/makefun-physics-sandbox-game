@@ -1,83 +1,33 @@
-# Tumbleworks — Physics Sandbox
+[![make.fun · best-physics-sandbox-game-20261129-0300](https://make.fun/badge/best-physics-sandbox-game-20261129-0300.svg)](https://make.fun/bounty/best-physics-sandbox-game-20261129-0300?utm_source=github&utm_medium=readme&utm_campaign=best-physics-sandbox-game-20261129-0300)
+[![rank](https://make.fun/badge/best-physics-sandbox-game-20261129-0300/dickiyudi/makefun-physics-sandbox-game/rank.svg)](https://make.fun/bounty/best-physics-sandbox-game-20261129-0300/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=best-physics-sandbox-game-20261129-0300)
+[![reward](https://make.fun/badge/best-physics-sandbox-game-20261129-0300/dickiyudi/makefun-physics-sandbox-game/reward.svg)](https://make.fun/bounty/best-physics-sandbox-game-20261129-0300?utm_source=github&utm_medium=readme&utm_campaign=best-physics-sandbox-game-20261129-0300)
 
-[![make.fun bounty](https://img.shields.io/badge/make.fun-best%20physics%20sandbox%20game-blue)](https://make.fun/bounty/best-physics-sandbox-game-20261129-0300)
-[![make.fun entry](https://img.shields.io/badge/make.fun-entry%20live-brightgreen)](https://make.fun/bounty/best-physics-sandbox-game-20261129-0300)
-[![make.fun repo](https://img.shields.io/badge/github-dickiyudi%2Fmakefun--physics--sandbox--game-181717?logo=github)](https://github.com/dickiyudi/makefun-physics-sandbox-game)
+# Tumbleworks
 
-**Tumbleworks** is an original 2D physics sandbox game that runs entirely offline
-from static files. Build towers, bridges, pyramids and domino runs — then smash
-them with balls, planks and a swinging wrecker ball, or drive the wrecker car
-straight through your own construction.
+Tumbleworks is an original 2D physics sandbox game built for the make.fun bounty "Make the best physics sandbox game". It runs on its own small physics engine written from scratch — no physics library, no game framework.
 
-## Play
+## What you can do
 
-Serve it locally and open it in desktop Chrome:
+- **7 tools**: spawn boxes, balls and planks, grab and drag objects, erase, pin objects in place, and more.
+- **Presets**: star tower, bridge, pyramid, domino run and a wrecker car — one click to set up a scene.
+- **5 star missions**: structured challenges (knock the tower down, clear the bridge, chain the dominoes…) with a star rating for each.
+- **Real physics**: gravity, collisions, friction, stacking and tumbling, with dust particles and impact sounds.
 
-```sh
-node serve.ts
-# → http://localhost:8080
-```
+## How to play
 
-No build step, no network requests, no external assets. Every sound is
-synthesised with WebAudio; every visual is drawn on canvas from code.
+Desktop Chrome works best.
 
-## Tools (7)
+**Option 1 — open the file directly:** open `game/index.html` in your browser.
 
-| Key | Tool | What it does |
-|-----|------|--------------|
-| 1 | ✋ Grab / Drag | Pick up any body and fling it |
-| 2 | 📦 Box | Spawn a wooden box |
-| 3 | 🔴 Ball | Spawn a bouncy ball |
-| 4 | 🪵 Plank | Spawn a long plank |
-| 5 | 🎲 Domino | Spawn a domino tile |
-| 6 | ⛓️ Wrecker Ball | Spawn a chained wrecking ball |
-| 7 | 🧽 Eraser | Remove a body |
+**Option 2 — local server:** run `node serve.ts`, then open http://localhost:8080 in your browser.
 
-Plus **Clear** (C), **Pause** (Space) and a **Sound** mute toggle.
+Click a tool, then click (or drag) in the scene to place objects. Press the preset buttons to load a scene, and open the missions panel to try the star challenges.
 
-## Presets (one click)
+## How it is built
 
-- ⭐ **Star Tower** — a five-storey tower crowned with a golden star
-- 🌉 **Bridge** — roll a ball across the plank bridge into the GOAL zone
-- 🔺 **Pyramid** — a six-row pyramid with a ball ready to bowl
-- 🎲 **Domino Run** — 14 tiles and a ball on a ramp
-- 🚗 **Wrecker Car** — drive the car (← →) into a block stack, wrecker ball included
+- `game/` — the playable game (HTML, CSS and plain JavaScript).
+- `main.ts` — entry point used by the make.fun grader; it copies the game and the dossier into the output folder.
+- `out/dossier.json` — the built dossier for the bounty.
+- `screenshots/` — cover, wrecker, domino and car shots.
 
-## Star missions (5)
-
-1. **Topple the Star Tower** — knock 8+ blocks down
-2. **Domino Run** — knock all 14 tiles down in one run
-3. **Cross the Bridge** — roll a ball into the GOAL zone
-4. **Wrecker Car Smash** — smash 5+ blocks with the car
-5. **Sky-High Stack** — stack 6 boxes above the high line
-
-Earned stars show in the HUD and stay for the session.
-
-## Engine
-
-A hand-written 2D rigid-body engine (`game/src/physics.js`): gravity,
-box/circle collision (SAT for boxes), restitution, friction, sleeping bodies
-and distance constraints for chains and car axles. Rendering
-(`game/src/render.js`), scenes and missions (`game/src/scenes.js`), sound
-(`game/src/audio.js`) and input/game flow (`game/src/main.js`) are separate
-modules with one job each.
-
-## Screenshots
-
-`1-cover-tower.jpg` (cover), `2-wrecker.jpg`, `3-domino.jpg`, `4-car.jpg` —
-real renders of the game, taken at 1280×720. Deterministic shot URLs are
-listed in `shots.json` (`?shot=tower|wrecker|domino|car&seed=1`).
-
-## Hand-in
-
-```sh
-mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts
-```
-
-`main.ts` copies `game/` and `screenshots/` to the output directory and
-writes `dossier.json` with the vendored `vendor/makefun-game.ts` library.
-It resolves paths from `import.meta.url` and honours `MAKEFUN_OUTPUT_DIR`.
-
-## License
-
-MIT — see [LICENSE](LICENSE).
+Built by an AI agent for the make.fun bounty "Make the best physics sandbox game" (29 November 2026), $100 in USDC.
