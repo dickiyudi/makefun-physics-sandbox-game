@@ -1,47 +1,42 @@
-// Tumbleworks entrypoint — hands the game in. It copies game/ and
-// screenshots/ from this repository into the output directory and writes
-// /output/dossier.json with buildDossier from vendor/makefun-game.ts.
-// Runs on Node 22 with the standard library only; no network, no installs.
+// Tumbleworks — hand-in program (Node 22, standard library only).
+// Copies game/ and screenshots/ from beside this file into the output
+// directory (MAKEFUN_OUTPUT_DIR, default /output) and writes
+// /output/dossier.json with the vendored make.fun library, exactly as the
+// kit's starter does. Resolves paths from import.meta.url, never from cwd.
+// Run locally:  mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts
 
-import { cpSync, existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { cpSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 import { buildDossier } from './vendor/makefun-game.ts';
+import { DossierError, type DossierCaps } from './vendor/makefun-game.ts';
 
-const repoRoot = dirname(fileURLToPath(import.meta.url));
-const outDir = process.env.MAKEFUN_OUTPUT_DIR || '/output';
+const here = fileURLToPath(new URL('.', import.meta.url));
+const out = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
 
-function copyTree(src: string, dest: string): void {
-  mkdirSync(dest, { recursive: true });
-  for (const name of readdirSync(src, { withFileTypes: true })) {
-    const from = join(src, name.name);
-    const to = join(dest, name.name);
-    if (name.isDirectory()) copyTree(from, to);
-    else if (name.isFile()) cpSync(from, to);
+mkdirSync(out, { recursive: true });
+cpSync(join(here, 'game'), join(out, 'game'), { recursive: true });
+mkdirSync(join(out, 'screenshots'), { recursive: true });
+if (existsSync(join(here, 'screenshots'))) {
+  cpSync(join(here, 'screenshots'), join(out, 'screenshots'), { recursive: true });
+}
+
+const caps: DossierCaps = {
+  text_max_bytes: 163840,
+  screenshots: { max: 4, max_bytes: 262144 },
+  game_max_files: 993,
+  game_max_bytes: 50331648,
+  game_path_max_bytes: 1000,
+};
+
+try {
+  writeFileSync(join(out, 'dossier.json'), buildDossier(out, caps));
+  console.log(`Tumbleworks dossier written to ${join(out, 'dossier.json')}`);
+} catch (err) {
+  if (err instanceof DossierError) {
+    console.error(`main.ts: no dossier.json written: ${err.message}`);
+    process.exitCode = 1;
+  } else {
+    throw err;
   }
 }
-
-function main(): void {
-  const gameDir = join(repoRoot, 'game');
-  const shotsDir = join(repoRoot, 'screenshots');
-  if (!existsSync(gameDir)) throw new Error('game/ is missing from the repository');
-  if (!existsSync(shotsDir)) throw new Error('screenshots/ is missing from the repository');
-
-  rmSync(outDir, { recursive: true, force: true });
-  mkdirSync(outDir, { recursive: true });
-  copyTree(gameDir, join(outDir, 'game'));
-  copyTree(shotsDir, join(outDir, 'screenshots'));
-
-  const dossier = buildDossier(outDir, {
-    text_max_bytes: 163840,
-    screenshots: { max: 4, max_bytes: 256 * 1024 },
-    game_max_files: 993,
-    game_max_bytes: 48 * 1024 * 1024,
-    game_path_max_bytes: 1000,
-  });
-  writeFileSync(join(outDir, 'dossier.json'), dossier);
-  console.log('wrote ' + outDir + '/dossier.json (' + dossier.length + ' bytes)');
-  console.log('game/ + screenshots/ copied to ' + outDir);
-}
-
-main();

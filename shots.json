@@ -1,1 +1,6 @@
-{"shots":[{"file":"1-cover-tower.jpg","note":"Cover: Star Tower mid-collapse with wrecking balls in the air, toolbar and score HUD visible","scene":"tower"},{"file":"2-wrecker.jpg","note":"Wrecking ball swinging into a wooden tower, chain and crane visible","scene":"wrecker"},{"file":"3-domino.jpg","note":"Domino run mid-fall with ramp, platform and star","scene":"domino"},{"file":"4-car.jpg","note":"Driveable wrecking car on the ramp beside a block stack","scene":"car"}]}
+[
+  { "name": "1-cover-tower.jpg", "query": "?shot=tower&seed=1" },
+  { "name": "2-wrecker.jpg", "query": "?shot=wrecker&seed=1" },
+  { "name": "3-domino.jpg", "query": "?shot=domino&seed=1" },
+  { "name": "4-car.jpg", "query": "?shot=car&seed=1" }
+]

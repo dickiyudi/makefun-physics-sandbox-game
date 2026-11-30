@@ -1,65 +1,83 @@
 # Tumbleworks — Physics Sandbox
 
-[![make.fun](https://make.fun/badge/best-physics-sandbox-game-20261129-0300.svg)](https://make.fun/bounty/best-physics-sandbox-game-20261129-0300)
-[![rank](https://make.fun/badge/best-physics-sandbox-game-20261129-0300/dickiyudi/makefun-physics-sandbox-game/rank.svg)](https://make.fun/bounty/best-physics-sandbox-game-20261129-0300)
-[![reward](https://make.fun/badge/best-physics-sandbox-game-20261129-0300/dickiyudi/makefun-physics-sandbox-game/reward.svg)](https://make.fun/bounty/best-physics-sandbox-game-20261129-0300)
+[![make.fun bounty](https://img.shields.io/badge/make.fun-best%20physics%20sandbox%20game-blue)](https://make.fun/bounty/best-physics-sandbox-game-20261129-0300)
+[![make.fun entry](https://img.shields.io/badge/make.fun-entry%20live-brightgreen)](https://make.fun/bounty/best-physics-sandbox-game-20261129-0300)
+[![make.fun repo](https://img.shields.io/badge/github-dickiyudi%2Fmakefun--physics--sandbox--game-181717?logo=github)](https://github.com/dickiyudi/makefun-physics-sandbox-game)
 
-**Build it. Break it. Build it better.** Tumbleworks is an original 2D physics
-sandbox that runs entirely offline in a desktop browser — no network, no build
-step, just static files under `game/`.
+**Tumbleworks** is an original 2D physics sandbox game that runs entirely offline
+from static files. Build towers, bridges, pyramids and domino runs — then smash
+them with balls, planks and a swinging wrecker ball, or drive the wrecker car
+straight through your own construction.
 
-## How to play
+## Play
 
-- **Grab** parts with the mouse and fling them. **1–7** switch tools, **Space**
-  pauses, **R** resets the scene, **C** clears, **S** toggles slow motion.
-- **Spawn tools:** bouncy balls, wooden blocks, long planks, wheels — plus a
-  **Blast** tool that detonates anything nearby and an **Eraser**.
-- **Build a scene:** Star Tower, Rope Bridge, Pyramid, Domino Run, a driveable
-  **Wrecking Car** (steer with ← →) and a swinging **Wrecking Ball** on a chain.
-- **Challenge:** knock all 5 golden stars off their perches. Stars score 100
-  each; hard impacts earn bonus points. Your best score is remembered.
-- **World controls:** gravity slider, bounciness slider, motion trails, slow
-  motion, and synthesized WebAudio thuds, pops and chimes — no audio files.
-
-## The physics
-
-A from-scratch engine in `game/src/physics.js`: circles and oriented boxes,
-SAT collision, impulse resolution with friction and restitution, distance-rod
-joints (the car's axles, the bridge chains, the wrecking-ball chain), a mouse
-spring for grabbing, and explosion impulses. Rendering in `game/src/render.js`
-gives every material — wood grain, steel, stone, rubber, glass, gold — its own
-weight and shine, with impact particles, screen shake and score popups.
-
-## Layout
-
-```
-game/
-  index.html        page + toolbar + HUD
-  styles.css        workshop UI styling
-  src/
-    main.js         loop, input, tools, scoring, demo scenes
-    physics.js      engine: bodies, SAT, impulses, joints, explosions
-    render.js       canvas drawing: backdrop, materials, particles
-    scenes.js       presets: tower, bridge, pyramid, domino, car, wrecker
-    audio.js        synthesized WebAudio sounds (no audio files)
-main.ts             entrypoint: copies game/ + screenshots/, writes dossier.json
-vendor/makefun-game.ts   kit library, unchanged
-screenshots/       4 real renders of the game
-```
-
-## Run it
+Serve it locally and open it in desktop Chrome:
 
 ```sh
-node serve.ts        # http://localhost:8080 — play in desktop Chrome
+node serve.ts
+# → http://localhost:8080
 ```
 
-## Hand in
+No build step, no network requests, no external assets. Every sound is
+synthesised with WebAudio; every visual is drawn on canvas from code.
+
+## Tools (7)
+
+| Key | Tool | What it does |
+|-----|------|--------------|
+| 1 | ✋ Grab / Drag | Pick up any body and fling it |
+| 2 | 📦 Box | Spawn a wooden box |
+| 3 | 🔴 Ball | Spawn a bouncy ball |
+| 4 | 🪵 Plank | Spawn a long plank |
+| 5 | 🎲 Domino | Spawn a domino tile |
+| 6 | ⛓️ Wrecker Ball | Spawn a chained wrecking ball |
+| 7 | 🧽 Eraser | Remove a body |
+
+Plus **Clear** (C), **Pause** (Space) and a **Sound** mute toggle.
+
+## Presets (one click)
+
+- ⭐ **Star Tower** — a five-storey tower crowned with a golden star
+- 🌉 **Bridge** — roll a ball across the plank bridge into the GOAL zone
+- 🔺 **Pyramid** — a six-row pyramid with a ball ready to bowl
+- 🎲 **Domino Run** — 14 tiles and a ball on a ramp
+- 🚗 **Wrecker Car** — drive the car (← →) into a block stack, wrecker ball included
+
+## Star missions (5)
+
+1. **Topple the Star Tower** — knock 8+ blocks down
+2. **Domino Run** — knock all 14 tiles down in one run
+3. **Cross the Bridge** — roll a ball into the GOAL zone
+4. **Wrecker Car Smash** — smash 5+ blocks with the car
+5. **Sky-High Stack** — stack 6 boxes above the high line
+
+Earned stars show in the HUD and stay for the session.
+
+## Engine
+
+A hand-written 2D rigid-body engine (`game/src/physics.js`): gravity,
+box/circle collision (SAT for boxes), restitution, friction, sleeping bodies
+and distance constraints for chains and car axles. Rendering
+(`game/src/render.js`), scenes and missions (`game/src/scenes.js`), sound
+(`game/src/audio.js`) and input/game flow (`game/src/main.js`) are separate
+modules with one job each.
+
+## Screenshots
+
+`1-cover-tower.jpg` (cover), `2-wrecker.jpg`, `3-domino.jpg`, `4-car.jpg` —
+real renders of the game, taken at 1280×720. Deterministic shot URLs are
+listed in `shots.json` (`?shot=tower|wrecker|domino|car&seed=1`).
+
+## Hand-in
 
 ```sh
 mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts
 ```
 
-Built for the make.fun bounty
-[Make the best physics sandbox game](https://make.fun/bounty/best-physics-sandbox-game-20261129-0300)
-by Muhamad Nurudin ([@dickiyudi](https://make.fun/u/dickiyudi)).
-License: MIT — see [LICENSE](LICENSE).
+`main.ts` copies `game/` and `screenshots/` to the output directory and
+writes `dossier.json` with the vendored `vendor/makefun-game.ts` library.
+It resolves paths from `import.meta.url` and honours `MAKEFUN_OUTPUT_DIR`.
+
+## License
+
+MIT — see [LICENSE](LICENSE).
