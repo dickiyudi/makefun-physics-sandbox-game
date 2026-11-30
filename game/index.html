@@ -1,104 +1,66 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="description" content="Tumbleworks — an original offline physics sandbox. Build towers, bridges and cars, then knock them down.">
 <title>Tumbleworks — Physics Sandbox</title>
 <link rel="icon" href="data:,">
-<link rel="stylesheet" href="styles.css">
+<link rel="stylesheet" href="./styles.css">
 </head>
 <body>
-<div id="app">
-  <header id="topbar">
-    <div class="brand">
-      <span class="logo">⬢</span>
-      <div>
-        <h1>TUMBLEWORKS</h1>
-        <p class="tagline">Build it. Break it. Build it better.</p>
-      </div>
-    </div>
-    <div class="hud">
-      <div class="stat"><span class="label">SCORE</span><span id="score">0</span></div>
-      <div class="stat"><span class="label">STARS</span><span id="stars">0 / 5</span></div>
-      <div class="stat"><span class="label">PARTS</span><span id="parts">0</span></div>
-      <div class="stat"><span class="label">BEST</span><span id="best">0</span></div>
-    </div>
-    <div class="top-actions">
-      <button id="btn-pause" class="btn" title="Pause / resume (Space)">⏸ Pause</button>
-      <button id="btn-sound" class="btn" title="Toggle sound (M)">🔊 Sound</button>
-      <button id="btn-clear" class="btn danger" title="Clear all parts (C)">🗑 Clear</button>
-    </div>
-  </header>
-
-  <div id="workspace">
-    <aside id="toolbar">
-      <section>
-        <h2>TOOLS</h2>
-        <div class="tool-grid">
-          <button class="tool active" data-tool="grab" title="Drag parts around (G)">✋<span>Grab</span></button>
-          <button class="tool" data-tool="ball" title="Spawn a bouncy ball">●<span>Ball</span></button>
-          <button class="tool" data-tool="block" title="Spawn a wooden block">▭<span>Block</span></button>
-          <button class="tool" data-tool="plank" title="Spawn a long plank">▬<span>Plank</span></button>
-          <button class="tool" data-tool="wheel" title="Spawn a wheel">◉<span>Wheel</span></button>
-          <button class="tool" data-tool="bomb" title="Blast! Click to detonate">💥<span>Blast</span></button>
-          <button class="tool" data-tool="erase" title="Remove a part (E)">⌫<span>Erase</span></button>
-        </div>
-        <p class="hint">Click the canvas to place. Drag with Grab to throw parts.</p>
-      </section>
-
-      <section>
-        <h2>BUILD A SCENE</h2>
-        <div class="preset-list">
-          <button class="preset" data-preset="tower">🏰 Star Tower</button>
-          <button class="preset" data-preset="bridge">🌉 Rope Bridge</button>
-          <button class="preset" data-preset="pyramid">🔺 Pyramid</button>
-          <button class="preset" data-preset="domino">🁢 Domino Run</button>
-          <button class="preset" data-preset="car">🚗 Wrecking Car</button>
-          <button class="preset" data-preset="wrecker">🏗 Wrecking Ball</button>
-        </div>
-      </section>
-
-      <section>
-        <h2>WORLD</h2>
-        <label class="slider-row">Gravity <span id="gravity-val">1.0×</span>
-          <input id="gravity" type="range" min="0" max="200" value="100">
-        </label>
-        <label class="slider-row">Bounciness <span id="bounce-val">0.35</span>
-          <input id="bounce" type="range" min="0" max="90" value="35">
-        </label>
-        <label class="check-row"><input id="trails" type="checkbox"> Motion trails</label>
-        <label class="check-row"><input id="slowmo" type="checkbox"> Slow motion (S)</label>
-      </section>
-
-      <section class="goal">
-        <h2>★ CHALLENGE</h2>
-        <p>Knock all <b>5 golden stars</b> off their perches. Stars score <b>100</b> each — heavy hits earn bonus points!</p>
-        <button id="btn-challenge" class="btn primary wide">▶ Start Star Tower</button>
-      </section>
-
-      <p class="keys">Keys: <b>1–7</b> tools · <b>Space</b> pause · <b>R</b> reset scene · <b>← →</b> drive the car</p>
-    </aside>
-
-    <main id="stage">
-      <canvas id="game" width="1280" height="800"></canvas>
-      <div id="toast"></div>
-      <div id="banner" class="hidden">
-        <div class="banner-card">
-          <div class="banner-stars">★★★★★</div>
-          <h2 id="banner-title">Tower Down!</h2>
-          <p id="banner-text"></p>
-          <button id="banner-btn" class="btn primary">Build again</button>
-        </div>
-      </div>
-    </main>
+<header id="topbar">
+  <div class="brand">
+    <h1>TUMBLEWORKS</h1>
+    <p class="tagline">Build it. Break it. Tumble it. — a physics sandbox</p>
   </div>
+  <div class="hud">
+    <div class="hud-box"><span class="hud-label">BODIES</span><span id="hudBodies">0</span></div>
+    <div class="hud-box"><span class="hud-label">SMASHES</span><span id="hudSmashes">0</span></div>
+    <div class="hud-box"><span class="hud-label">STARS</span><span id="hudStars">☆☆☆☆☆</span></div>
+    <button id="btnMute" class="mini-btn" title="Sound on/off">🔊 Sound</button>
+    <button id="btnPause" class="mini-btn" title="Pause / resume (Space)">⏸ Pause</button>
+    <button id="btnClear" class="mini-btn danger" title="Clear everything (C)">🗑 Clear</button>
+  </div>
+</header>
 
-  <footer id="statusbar">
-    <span id="status">Ready — pick a tool, then click the canvas.</span>
-    <span id="fps"></span>
-  </footer>
-</div>
-<script type="module" src="src/main.js"></script>
+<nav id="toolbar" aria-label="Build tools">
+  <span class="toolbar-title">TOOLS</span>
+  <button class="tool active" data-tool="grab" title="Grab and drag any body (1)">✋ Grab / Drag <kbd>1</kbd></button>
+  <button class="tool" data-tool="box" title="Spawn a wooden box (2)">📦 Box <kbd>2</kbd></button>
+  <button class="tool" data-tool="ball" title="Spawn a bouncy ball (3)">🔴 Ball <kbd>3</kbd></button>
+  <button class="tool" data-tool="plank" title="Spawn a long plank (4)">🪵 Plank <kbd>4</kbd></button>
+  <button class="tool" data-tool="domino" title="Spawn a domino tile (5)">🎲 Domino <kbd>5</kbd></button>
+  <button class="tool" data-tool="wrecker" title="Spawn a swinging wrecker ball (6)">⛓️ Wrecker Ball <kbd>6</kbd></button>
+  <button class="tool" data-tool="eraser" title="Erase a body (7)">🧽 Eraser <kbd>7</kbd></button>
+</nav>
+
+<nav id="presets" aria-label="Preset scenes">
+  <span class="toolbar-title">PRESETS</span>
+  <button class="preset" data-preset="tower">⭐ Star Tower</button>
+  <button class="preset" data-preset="bridge">🌉 Bridge</button>
+  <button class="preset" data-preset="pyramid">🔺 Pyramid</button>
+  <button class="preset" data-preset="domino">🎲 Domino Run</button>
+  <button class="preset" data-preset="car">🚗 Wrecker Car</button>
+  <span class="hint">Drag with Grab • Click to spawn • ← → drive the car • Space pause • C clear</span>
+</nav>
+
+<main id="stage">
+  <canvas id="game" width="1280" height="560" aria-label="Tumbleworks physics sandbox"></canvas>
+  <aside id="missions" aria-label="Star missions">
+    <h2>★ STAR MISSIONS</h2>
+    <ol id="missionList"></ol>
+    <p id="missionToast" class="toast"></p>
+    <p class="missions-note">Finish a mission to earn its star. Stars stay for this session.</p>
+  </aside>
+  <div id="banner" class="hidden"></div>
+</main>
+
+<footer id="howto">
+  <strong>How to play:</strong> pick a tool, click the yard to build, grab parts to fling them, and smash what you built.
+  Presets build a scene in one click. Missions on the right pay a star each — knock the tower, run the dominoes,
+  roll a ball across the bridge, smash with the wrecker car, and stack six boxes sky-high.
+</footer>
+
+<script type="module" src="./src/main.js"></script>
 </body>
 </html>
