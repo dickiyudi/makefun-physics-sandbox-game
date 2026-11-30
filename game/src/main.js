@@ -1,395 +1,316 @@
-// Tumbleworks main — game loop, mouse/keyboard input, toolbar wiring,
-// scoring (stars + impact bonuses), demo scenes for screenshots, and the
-// challenge banner. Everything the player touches lives here.
+// Tumbleworks — main game glue: input, tools, presets, missions, particles,
+// car driving, grab-drag spring, HUD and the deterministic screenshot mode.
+// Shot mode: ?shot=tower|wrecker|domino|car&seed=1 builds a preset, steps the
+// world a fixed number of times and freezes it, so screenshots are stable.
 
-import { GRAVITY, makeWorld, makeBody, addBody, stepWorld, explode, burstParticles } from './physics.js';
-import { drawWorld } from './render.js';
-import { PRESETS, buildOpening, buildTower, buildCar, floorY, clearWorld, starBody, woodBlock } from './scenes.js';
-import { playThud, playPop, playBlast, playStar, playWin, setSoundEnabled } from './audio.js';
+import { createWorld, stepWorld, addBody, makeBody, removeBody, clearDynamic, bodyAt, wakeBody, dynamicBodies, WORLD_W } from './physics.js';
+import { drawScene } from './render.js';
+import { PRESETS, MISSIONS, missionProgress, spawnBox, spawnBall, spawnPlank, spawnDomino, spawnWrecker, spawnCar } from './scenes.js';
+import { playThud, playClick, playPop, playStar, playCrash, setMuted, isMuted, ensureAudio } from './audio.js';
 
 const canvas = document.getElementById('game');
 const ctx = canvas.getContext('2d');
+const params = new URLSearchParams(location.search);
 
-const el = (id) => document.getElementById(id);
-const scoreEl = el('score'), starsEl = el('stars'), partsEl = el('parts'), bestEl = el('best');
-const statusEl = el('status'), fpsEl = el('fps'), toastEl = el('toast');
-const bannerEl = el('banner'), bannerTitle = el('banner-title'), bannerText = el('banner-text');
+// Seeded random for screenshot mode so every render is reproducible.
+if (params.get('seed')) {
+  let s = Number(params.get('seed')) || 1;
+  Math.random = function seededRandom() {
+    s = (s * 1664525 + 1013904223) >>> 0;
+    return s / 4294967296;
+  };
+}
 
-const world = makeWorld(1280, 800);
-const mouse = { x: 0, y: 0, down: false, body: null };
-let tool = 'grab';
+const world = createWorld(onImpact);
+const particles = [];
+const fx = [];
+const session = { smashes: 0, wreckerKnocked: 0, stars: new Set(), scene: null, sceneName: '' };
+let currentTool = 'grab';
 let paused = false;
-let slowmo = false;
-let trails = false;
-let score = 0;
-let starsGot = 0;
-let starsTotal = 5;
-let best = 0;
-try { best = Number(localStorage.getItem('tumbleworks-best') || 0); } catch { best = 0; }
-let lastTime = performance.now();
-let fpsAccum = 0, fpsFrames = 0, fpsShown = 0;
-let toastTimer = null;
-let challengeActive = false;
+let dragging = null; // { body, mx, my, px, py }
+let mouse = { x: 0, y: 0, down: false };
 let keys = {};
+let lastTime = 0;
+let missionTimer = 0;
 
-bestEl.textContent = best;
+const hudBodies = document.getElementById('hudBodies');
+const hudSmashes = document.getElementById('hudSmashes');
+const hudStars = document.getElementById('hudStars');
+const banner = document.getElementById('banner');
+const toast = document.getElementById('missionToast');
 
-function toast(msg, ms = 2400) {
-  toastEl.textContent = msg;
-  toastEl.classList.add('show');
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => toastEl.classList.remove('show'), ms);
-}
-
-function updateHud() {
-  scoreEl.textContent = score;
-  starsEl.textContent = starsGot + ' / ' + starsTotal;
-  partsEl.textContent = world.bodies.length;
-  bestEl.textContent = best;
-}
-
-function addScore(n, x, y, label) {
-  score += n;
-  if (score > best) {
-    best = score;
-    try { localStorage.setItem('tumbleworks-best', String(best)); } catch { /* hosted play: no storage */ }
-  }
-  if (x !== undefined) {
-    world.popups.push({ x, y: y - 20, text: (label || '+') + n, life: 1.1 });
-  }
-  updateHud();
-}
-
-function countStars() {
-  starsTotal = world.bodies.filter((b) => b.isStar).length;
-  updateHud();
-}
-
-function checkStars() {
-  for (const b of world.bodies) {
-    if (!b.isStar || b.scored) continue;
-    // A star counts as collected when it rests on the floor or leaves the tower.
-    if (b.y > floorY(world) - 30 || Math.abs(b.vx) > 320 || Math.abs(b.vy) > 320) {
-      if (b.y > floorY(world) - 60) {
-        b.scored = true;
-        starsGot++;
-        addScore(100, b.x, b.y, '★ +');
-        burstParticles(world, b.x, b.y, '#ffd94a', 22, 320);
-        playStar();
-        if (starsGot >= starsTotal && starsTotal > 0) winChallenge();
-        updateHud();
+function onImpact(a, b, speed, x, y) {
+  session.smashes++;
+  const strength = Math.min(1, speed / 700);
+  spawnDust(x, y, 4 + Math.floor(strength * 10), strength);
+  fx.push({ x, y, r: 10 + strength * 26, life: 0.35, maxLife: 0.35 });
+  if (strength > 0.55) playThud(strength);
+  if (strength > 0.85) playCrash();
+  // Wrecker mission: count stack boxes knocked far from the car scene stack.
+  if (session.sceneName === 'car') {
+    for (const body of [a, b]) {
+      const stackX = (session.scene && session.scene.stackX) || 900;
+      if (body.kind === 'box' && Math.abs(body.x - stackX) > 110 && !body.counted) {
+        body.counted = true; session.wreckerKnocked++;
       }
     }
   }
 }
 
-function winChallenge() {
-  if (!challengeActive) return;
-  challengeActive = false;
-  playWin();
-  bannerTitle.textContent = 'All Stars Collected!';
-  bannerText.textContent = 'You knocked every star off the tower — score ' + score + '. Build it again and beat it.';
-  bannerEl.classList.remove('hidden');
-}
-
-function showBanner(title, text) {
-  bannerTitle.textContent = title;
-  bannerText.textContent = text;
-  bannerEl.classList.remove('hidden');
-}
-
-// ---- tools ------------------------------------------------------------
-const TOOL_ORDER = ['grab', 'ball', 'block', 'plank', 'wheel', 'bomb', 'erase'];
-
-function setTool(name) {
-  tool = name;
-  document.querySelectorAll('.tool').forEach((btn) => {
-    btn.classList.toggle('active', btn.dataset.tool === name);
-  });
-  const hints = {
-    grab: 'Grab tool — drag parts, fling them across the yard.',
-    ball: 'Ball — click to drop a bouncy ball.',
-    block: 'Block — click to place a wooden block.',
-    plank: 'Plank — click to place a long beam.',
-    wheel: 'Wheel — click to roll a wheel in.',
-    bomb: 'Blast — click anywhere to detonate!',
-    erase: 'Erase — click a part to remove it.',
-  };
-  statusEl.textContent = hints[name] || '';
-}
-
-function bodyAt(x, y) {
-  for (let i = world.bodies.length - 1; i >= 0; i--) {
-    const b = world.bodies[i];
-    if (b.fixed || b.dead) continue;
-    if (b.kind === 'circle') {
-      if (Math.hypot(x - b.x, y - b.y) <= b.r + 4) return b;
-    } else {
-      const c = Math.cos(-b.angle), s = Math.sin(-b.angle);
-      const dx = x - b.x, dy = y - b.y;
-      const lx = dx * c - dy * s, ly = dx * s + dy * c;
-      if (Math.abs(lx) <= b.w / 2 + 4 && Math.abs(ly) <= b.h / 2 + 4) return b;
-    }
+function spawnDust(x, y, n, strength) {
+  for (let i = 0; i < n; i++) {
+    const a = Math.random() * Math.PI * 2;
+    const sp = 20 + Math.random() * 90 * (0.4 + strength);
+    particles.push({
+      x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 30,
+      r: 2 + Math.random() * 4, life: 0.5 + Math.random() * 0.4, maxLife: 0.9,
+      color: Math.random() < 0.5 ? '#d9c9a8' : '#b8a888',
+    });
   }
-  return null;
 }
 
-function spawnAt(name, x, y) {
-  const bounce = Number(el('bounce').value) / 100;
-  if (name === 'ball') {
-    const colors = ['red', 'blue', 'green'];
-    const c = colors[Math.floor(Math.random() * colors.length)];
-    addBody(world, makeBody('circle', x, y, {
-      r: 16 + Math.random() * 14, material: c, color: c, restitution: 0.4 + bounce,
-    }));
-    playPop();
-  } else if (name === 'block') {
-    addBody(world, makeBody('box', x, y, {
-      w: 62, h: 24, material: 'wood', color: 'wood', restitution: bounce,
-    }));
-    playPop();
-  } else if (name === 'plank') {
-    addBody(world, makeBody('box', x, y, {
-      w: 150, h: 16, material: 'wood', color: 'wood', restitution: bounce,
-    }));
-    playPop();
-  } else if (name === 'wheel') {
-    addBody(world, makeBody('circle', x, y, {
-      r: 26, material: 'rubber', color: 'rubber', restitution: 0.3 + bounce * 0.5, isWheel: true,
-    }));
-    playPop();
+function showBanner(html, ms) {
+  banner.innerHTML = html;
+  banner.classList.remove('hidden');
+  clearTimeout(showBanner._t);
+  showBanner._t = setTimeout(() => banner.classList.add('hidden'), ms || 2600);
+}
+
+// ---- Tools ----
+
+function selectTool(tool) {
+  currentTool = tool;
+  document.querySelectorAll('.tool').forEach((el) => el.classList.toggle('active', el.dataset.tool === tool));
+  canvas.style.cursor = tool === 'grab' ? 'grab' : tool === 'eraser' ? 'not-allowed' : 'crosshair';
+  playClick();
+}
+
+document.querySelectorAll('.tool').forEach((el) => {
+  el.addEventListener('click', () => { ensureAudio(); selectTool(el.dataset.tool); });
+});
+
+function loadPreset(name) {
+  clearDynamic(world);
+  particles.length = 0; fx.length = 0;
+  session.sceneName = name;
+  session.wreckerKnocked = 0;
+  session.scene = PRESETS[name](world);
+  session.startPos = new Map(dynamicBodies(world).map((b) => [b.id, [b.x, b.y]]));
+  document.querySelectorAll('.preset').forEach((el) => el.classList.toggle('active', el.dataset.preset === name));
+  toast.textContent = `Preset loaded: ${session.scene.name} — go break it!`;
+  playPop();
+  updateMissions(true);
+}
+
+document.querySelectorAll('.preset').forEach((el) => {
+  el.addEventListener('click', () => { ensureAudio(); loadPreset(el.dataset.preset); });
+});
+
+document.getElementById('btnClear').addEventListener('click', () => {
+  clearDynamic(world); particles.length = 0; fx.length = 0;
+  session.sceneName = ''; session.scene = null; session.wreckerKnocked = 0;
+  document.querySelectorAll('.preset').forEach((el) => el.classList.remove('active'));
+  toast.textContent = 'Yard cleared — build something new!';
+  playClick(); updateMissions(true);
+});
+
+document.getElementById('btnPause').addEventListener('click', togglePause);
+document.getElementById('btnMute').addEventListener('click', (e) => {
+  const m = setMuted(!isMuted());
+  e.currentTarget.textContent = m ? '🔇 Muted' : '🔊 Sound';
+  if (!m) playClick();
+});
+
+function togglePause() {
+  paused = !paused;
+  document.getElementById('btnPause').textContent = paused ? '▶ Resume' : '⏸ Pause';
+}
+
+// ---- Missions ----
+
+function buildMissionList() {
+  const list = document.getElementById('missionList');
+  list.innerHTML = '';
+  for (const m of MISSIONS) {
+    const li = document.createElement('li');
+    li.id = 'mission-' + m.id;
+    li.innerHTML = `<strong>${m.title}</strong><br>${m.text}<span class="m-prog"></span>`;
+    li.title = m.hint;
+    list.appendChild(li);
   }
-  updateHud();
 }
 
-function canvasPos(evt) {
+function updateMissions(force) {
+  for (const m of MISSIONS) {
+    const prog = missionProgress(m.id, world, session.scene, session);
+    const li = document.getElementById('mission-' + m.id);
+    if (!li) continue;
+    li.querySelector('.m-prog').textContent = prog.label;
+    if (prog.done && !session.stars.has(m.id)) {
+      session.stars.add(m.id);
+      li.classList.add('done');
+      playStar();
+      showBanner(`★ STAR EARNED ★<small>${m.title}</small>`, 3000);
+      toast.textContent = `Star earned: ${m.title} (${session.stars.size}/5)`;
+    } else if (session.stars.has(m.id)) li.classList.add('done');
+  }
+  hudStars.textContent = '★'.repeat(session.stars.size) + '☆'.repeat(5 - session.stars.size);
+}
+
+// ---- Input ----
+
+function canvasPos(e) {
   const rect = canvas.getBoundingClientRect();
   return {
-    x: (evt.clientX - rect.left) * (canvas.width / rect.width),
-    y: (evt.clientY - rect.top) * (canvas.height / rect.height),
+    x: ((e.clientX - rect.left) / rect.width) * canvas.width,
+    y: ((e.clientY - rect.top) / rect.height) * canvas.height,
   };
 }
 
-canvas.addEventListener('pointerdown', (evt) => {
-  const p = canvasPos(evt);
+canvas.addEventListener('pointerdown', (e) => {
+  ensureAudio();
+  const p = canvasPos(e);
   mouse.x = p.x; mouse.y = p.y; mouse.down = true;
-  canvas.setPointerCapture(evt.pointerId);
-  if (tool === 'grab') {
-    const b = bodyAt(p.x, p.y);
-    if (b) { mouse.body = b; statusEl.textContent = 'Holding a part — fling it!'; }
-  } else if (tool === 'bomb') {
-    explode(world, p.x, p.y);
-    playBlast();
-    burstParticles(world, p.x, p.y, '#ff8a3d', 10, 200);
-    statusEl.textContent = 'BOOM! The yard felt that one.';
-  } else if (tool === 'erase') {
-    const b = bodyAt(p.x, p.y);
-    if (b) {
-      burstParticles(world, b.x, b.y, '#ffffff', 12, 180);
-      b.dead = true;
-      playPop();
-      countStars();
-      updateHud();
-    }
-  } else {
-    spawnAt(tool, p.x, p.y);
-  }
+  canvas.setPointerCapture(e.pointerId);
+  if (currentTool === 'grab') {
+    const b = bodyAt(world, p.x, p.y);
+    if (b) { wakeBody(b); dragging = { body: b, mx: p.x, my: p.y, px: p.x, py: p.y }; }
+  } else if (currentTool === 'eraser') {
+    const b = bodyAt(world, p.x, p.y);
+    if (b) { removeBody(world, b); spawnDust(p.x, p.y, 8, 0.5); playPop(); }
+  } else if (currentTool === 'box') spawnBox(world, p.x, p.y);
+  else if (currentTool === 'ball') spawnBall(world, p.x, p.y);
+  else if (currentTool === 'plank') spawnPlank(world, p.x, p.y);
+  else if (currentTool === 'domino') spawnDomino(world, p.x, p.y - 20, Math.floor(Math.random() * 5));
+  else if (currentTool === 'wrecker') spawnWrecker(world, p.x, Math.min(p.y, 300));
+  if (currentTool !== 'grab' && currentTool !== 'eraser') playPop();
 });
 
-canvas.addEventListener('pointermove', (evt) => {
-  const p = canvasPos(evt);
+canvas.addEventListener('pointermove', (e) => {
+  const p = canvasPos(e);
   mouse.x = p.x; mouse.y = p.y;
+  if (dragging) { dragging.mx = p.x; dragging.my = p.y; }
 });
 
-function releaseMouse() {
-  mouse.down = false;
-  mouse.body = null;
-}
-canvas.addEventListener('pointerup', releaseMouse);
-canvas.addEventListener('pointercancel', releaseMouse);
+function endDrag() { dragging = null; mouse.down = false; }
+canvas.addEventListener('pointerup', endDrag);
+canvas.addEventListener('pointercancel', endDrag);
 
-// ---- toolbar wiring ----------------------------------------------------
-document.querySelectorAll('.tool').forEach((btn) => {
-  btn.addEventListener('click', () => setTool(btn.dataset.tool));
+window.addEventListener('keydown', (e) => {
+  keys[e.key] = true;
+  if (e.key === ' ') { e.preventDefault(); togglePause(); }
+  if (e.key === 'c' || e.key === 'C') document.getElementById('btnClear').click();
+  const toolKeys = { 1: 'grab', 2: 'box', 3: 'ball', 4: 'plank', 5: 'domino', 6: 'wrecker', 7: 'eraser' };
+  if (toolKeys[e.key]) selectTool(toolKeys[e.key]);
 });
-document.querySelectorAll('.preset').forEach((btn) => {
-  btn.addEventListener('click', () => {
-    const fn = PRESETS[btn.dataset.preset];
-    if (!fn) return;
-    fn(world);
-    starsGot = 0;
-    challengeActive = btn.dataset.preset === 'tower';
-    countStars();
-    updateHud();
-    toast(btn.textContent.trim() + ' built!');
-    statusEl.textContent = 'Scene built — now break it.';
-  });
-});
+window.addEventListener('keyup', (e) => { keys[e.key] = false; });
 
-el('btn-challenge').addEventListener('click', () => {
-  buildTower(world);
-  score = 0;
-  starsGot = 0;
-  challengeActive = true;
-  countStars();
-  updateHud();
-  bannerEl.classList.add('hidden');
-  toast('★ Challenge started — knock all 5 stars down!');
-});
-
-el('banner-btn').addEventListener('click', () => {
-  bannerEl.classList.add('hidden');
-  buildTower(world);
-  score = 0;
-  starsGot = 0;
-  challengeActive = true;
-  countStars();
-  updateHud();
-});
-
-function setPaused(v) {
-  paused = v;
-  el('btn-pause').textContent = paused ? '▶ Resume' : '⏸ Pause';
-  statusEl.textContent = paused ? 'Paused — press Space to resume.' : 'Running.';
-}
-el('btn-pause').addEventListener('click', () => setPaused(!paused));
-
-el('btn-clear').addEventListener('click', () => {
-  clearWorld(world);
-  starsGot = 0;
-  challengeActive = false;
-  countStars();
-  updateHud();
-  toast('Yard cleared — a blank canvas.');
-});
-
-el('btn-sound').addEventListener('click', (evt) => {
-  const on = evt.currentTarget.textContent.includes('🔊');
-  setSoundEnabled(!on);
-  evt.currentTarget.textContent = !on ? '🔊 Sound' : '🔇 Muted';
-});
-
-el('gravity').addEventListener('input', (evt) => {
-  const v = Number(evt.target.value) / 100;
-  world.gravity = GRAVITY * v;
-  el('gravity-val').textContent = v.toFixed(1) + '×';
-});
-el('bounce').addEventListener('input', (evt) => {
-  el('bounce-val').textContent = (Number(evt.target.value) / 100).toFixed(2);
-});
-el('trails').addEventListener('change', (evt) => { trails = evt.target.checked; });
-el('slowmo').addEventListener('change', (evt) => { slowmo = evt.target.checked; });
-
-// ---- keyboard ----------------------------------------------------------
-window.addEventListener('keydown', (evt) => {
-  keys[evt.code] = true;
-  if (evt.code === 'Space') { evt.preventDefault(); setPaused(!paused); }
-  else if (evt.code === 'KeyM') { el('btn-sound').click(); }
-  else if (evt.code === 'KeyC') { el('btn-clear').click(); }
-  else if (evt.code === 'KeyS') { el('slowmo').checked = !el('slowmo').checked; slowmo = el('slowmo').checked; }
-  else if (evt.code === 'KeyR') {
-    buildTower(world);
-    starsGot = 0; challengeActive = true; countStars(); updateHud();
-  }
-  else if (evt.code === 'KeyG') { setTool('grab'); }
-  else if (evt.code === 'KeyE') { setTool('erase'); }
-  else if (/^Digit[1-7]$/.test(evt.code)) {
-    setTool(TOOL_ORDER[Number(evt.code.slice(5)) - 1]);
-  }
-});
-window.addEventListener('keyup', (evt) => { keys[evt.code] = false; });
-
-// ---- car driving -------------------------------------------------------
 function driveCar(dt) {
-  const car = world.car;
-  if (!car || car.chassis.dead) return;
-  const dir = (keys.ArrowRight ? 1 : 0) - (keys.ArrowLeft ? 1 : 0);
+  const cars = dynamicBodies(world).filter((b) => b.kind === 'carbody');
+  if (!cars.length) return;
+  const dir = (keys['ArrowRight'] ? 1 : 0) - (keys['ArrowLeft'] ? 1 : 0);
   if (!dir) return;
-  for (const w of [car.wheelL, car.wheelR]) {
-    w.angVel += dir * 42 * dt;
-    w.vx += dir * 170 * dt;
-  }
-}
-
-// ---- resize ------------------------------------------------------------
-function fitCanvas() {
-  const rect = canvas.parentElement.getBoundingClientRect();
-  const scale = Math.min(rect.width / 1280, rect.height / 800);
-  canvas.style.width = Math.floor(1280 * scale) + 'px';
-  canvas.style.height = Math.floor(800 * scale) + 'px';
-}
-window.addEventListener('resize', fitCanvas);
-
-// ---- demo scenes (?scene=tower|bridge|pyramid|domino|car|wrecker) -----
-function applyDemo() {
-  const params = new URLSearchParams(location.search);
-  const scene = params.get('scene');
-  if (scene === 'car') {
-    // Car scene is built by hand here: buildTower() clears the world,
-    // so the ramp and the car must come after any clearing preset.
-    clearWorld(world);
-    addBody(world, makeBody('box', world.width * 0.48, floorY(world) - 130, {
-      w: 300, h: 18, angle: -0.3, material: 'steel', color: 'steel', fixed: true,
-    }));
-    const tx = world.width * 0.82;
-    const fy2 = floorY(world);
-    for (let r = 0; r < 4; r++) {
-      const y = fy2 - 12 - r * 26;
-      woodBlock(world, tx - 40, y, 64, 24);
-      woodBlock(world, tx + 40, y, 64, 24);
-    }
-    starBody(world, tx, fy2 - 12 - 4 * 26 - 30);
-    buildCar(world, world.width * 0.14, floorY(world) - 60);
-    keys.ArrowRight = true; // drive toward the ramp for the shot
-  } else if (scene && PRESETS[scene]) {
-    PRESETS[scene](world);
-    challengeActive = scene === 'tower';
-    if (scene === 'wrecker') {
-      // Let the ball swing into the tower before the shot.
-      world.wrecker.vx = 420;
-    }
-    if (scene === 'domino') {
-      // Tip the first domino so the run is mid-collapse.
-      const first = world.bodies.find((b) => b.kind === 'box' && b.h === 68);
-      if (first) { first.angle = 0.5; first.angVel = 2.2; }
-    }
-  } else {
-    buildOpening(world);
-  }
-  countStars();
-  updateHud();
-}
-
-// ---- main loop ----------------------------------------------------------
-function frame(now) {
-  requestAnimationFrame(frame);
-  let dt = Math.min(0.05, (now - lastTime) / 1000);
-  lastTime = now;
-  fpsAccum += dt; fpsFrames++;
-  if (fpsAccum >= 0.5) {
-    fpsShown = Math.round(fpsFrames / fpsAccum);
-    fpsAccum = 0; fpsFrames = 0;
-    fpsEl.textContent = fpsShown + ' fps · ' + world.bodies.length + ' parts';
-  }
-  if (!paused) {
-    const step = slowmo ? dt * 0.35 : dt;
-    stepWorld(world, step, mouse.down ? mouse : null);
-    driveCar(step);
-    // Impact sounds + bonus points for hard hits.
-    for (const hit of world.impacts) {
-      playThud(hit.power);
-      if (hit.power > 620) {
-        addScore(5, hit.x, hit.y, '+');
-        burstParticles(world, hit.x, hit.y, '#ffd94a', 8, 200);
+  for (const car of cars) {
+    const wheels = dynamicBodies(world).filter((b) => b.kind === 'wheel');
+    for (const w of wheels) {
+      if (Math.abs(w.x - car.x) < 90) {
+        wakeBody(w); w.vx += dir * 2800 * dt; w.vx = Math.max(-700, Math.min(700, w.vx));
+        // Roll, don't slide: match the wheel's spin to its speed so the
+        // contact point is still and ground friction stops braking it.
+        w.av = (w.vx / w.r) * 0.95;
       }
     }
-    checkStars();
+    wakeBody(car); car.vx += dir * 500 * dt; car.vx = Math.max(-620, Math.min(620, car.vx));
   }
-  ctx.clearRect(0, 0, canvas.width, canvas.height);
-  drawWorld(ctx, world, { trails, mouse: mouse.down ? mouse : null });
 }
 
-applyDemo();
-fitCanvas();
-setTool('grab');
-requestAnimationFrame(frame);
+// ---- Simulation loop ----
+
+let acc = 0;
+function frame(t) {
+  requestAnimationFrame(frame);
+  const dt = Math.min(0.1, (t - lastTime) / 1000 || 1 / 60);
+  lastTime = t;
+  if (!paused) {
+    // Fixed 1/60 s physics steps: the same simulation on every machine,
+    // so stacks settle and domino chains behave identically everywhere.
+    acc += dt;
+    let steps = 0;
+    while (acc >= 1 / 60 && steps < 3) {
+      const h = 1 / 60;
+      if (dragging) {
+        const b = dragging.body;
+        const dx = dragging.mx - b.x, dy = dragging.my - b.y;
+        b.vx += dx * 1.68; b.vy += dy * 1.68;
+        b.vx = Math.max(-900, Math.min(900, b.vx));
+        b.vy = Math.max(-900, Math.min(900, b.vy));
+        wakeBody(b);
+      }
+      driveCar(h);
+      stepWorld(world, h);
+      acc -= h; steps++;
+    }
+    if (steps === 3) acc = 0;
+    for (const p of particles) { p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 300 * dt; p.life -= dt; }
+    for (let i = particles.length - 1; i >= 0; i--) if (particles[i].life <= 0) particles.splice(i, 1);
+    for (const f of fx) f.life -= dt;
+    for (let i = fx.length - 1; i >= 0; i--) if (fx[i].life <= 0) fx.splice(i, 1);
+    missionTimer += dt;
+    if (missionTimer > 0.5) { missionTimer = 0; updateMissions(); }
+  }
+  const goal = session.sceneName === 'bridge'
+    ? { x: 1000, y: world.groundY - 150, w: 220, h: 150, visible: true }
+    : { visible: false };
+  drawScene(ctx, world, particles, fx, goal);
+  hudBodies.textContent = String(dynamicBodies(world).length);
+  hudSmashes.textContent = String(session.smashes);
+}
+
+// Debug/test handle (read-only state for automated play-testing).
+window.__tw = { world, session, get currentTool() { return currentTool; }, selectTool, loadPreset, spawnBox, spawnBall };
+
+ // ---- Boot + deterministic screenshot mode ----
+
+buildMissionList();
+updateMissions(true);
+
+const shot = params.get('shot');
+if (shot && PRESETS[shot]) {
+  loadPreset(shot);
+  // Stage the action so the shot shows motion, then freeze.
+  if (shot === 'domino') {
+    // Gentle tip: teleporting the angle deep-overlaps the next tile and
+    // scatters the start of the chain; angular velocity alone runs it.
+    const tiles = dynamicBodies(world).filter((b) => b.kind === 'domino');
+    if (tiles[0]) { tiles[0].sleeping = false; tiles[0].av = 3.5; tiles[0].vx = 90; }
+  }
+  if (shot === 'wrecker' || shot === 'car') {
+    const balls = dynamicBodies(world).filter((b) => b.label === 'wrecker');
+    for (const b of balls) { b.x -= 160; b.y -= 40; b.vx = 520; b.vy = 0; }
+  }
+  if (shot === 'car') {
+    keys['ArrowRight'] = true;
+    for (let i = 0; i < 150; i++) { driveCar(1 / 60); stepWorld(world, 1 / 60); }
+    keys['ArrowRight'] = false;
+  } else {
+    // Domino chains need a few seconds to run to the end.
+    const steps = shot === 'domino' ? 280 : 110;
+    for (let i = 0; i < steps; i++) stepWorld(world, 1 / 60);
+  }
+  updateMissions(true);
+  // Shot captures freeze mid-motion: dust from every impact would otherwise
+  // pile up at full opacity (particles only age in the live loop), so clear
+  // the effect layers and let the fallen scene speak for itself.
+  particles.length = 0; fx.length = 0;
+  banner.classList.add('hidden');
+  hudBodies.textContent = String(dynamicBodies(world).length);
+  hudSmashes.textContent = String(session.smashes);
+  hudStars.textContent = '★'.repeat(session.stars.size) + '☆'.repeat(5 - session.stars.size);
+  paused = true;
+  document.getElementById('btnPause').textContent = '▶ Resume';
+  drawScene(ctx, world, particles, fx, shot === 'bridge' ? { x: 1000, y: world.groundY - 150, w: 220, h: 150, visible: true } : { visible: false });
+  document.title = 'Tumbleworks — ' + shot;
+} else {
+  loadPreset('tower');
+  requestAnimationFrame(frame);
+}

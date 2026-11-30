@@ -1,77 +1,78 @@
-// Tumbleworks sound — tiny WebAudio synth. Every thud, pop and chime is
-// generated in code, so the game ships no audio files at all.
+// Tumbleworks audio: tiny WebAudio synth for thuds, clicks and star chimes.
+// No audio files — every sound is generated, so the game stays offline.
 
-let ctx = null;
-let enabled = true;
-let lastThud = 0;
+let audioCtx = null;
+let muted = false;
 
-export function setSoundEnabled(on) {
-  enabled = on;
-  if (!on && ctx) void ctx.suspend();
-  if (on && ctx) void ctx.resume();
+export function isMuted() { return muted; }
+
+export function setMuted(m) {
+  muted = !!m;
+  return muted;
 }
 
-export function isSoundEnabled() {
-  return enabled;
-}
-
-function audioContext() {
-  if (!ctx) {
-    const AC = window.AudioContext || window.webkitAudioContext;
-    if (!AC) return null;
-    ctx = new AC();
+export function ensureAudio() {
+  if (!audioCtx) {
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      audioCtx = new AC();
+    } catch (e) { audioCtx = null; }
   }
-  if (ctx.state === 'suspended') void ctx.resume();
-  return ctx;
+  if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
+  return audioCtx;
 }
 
-function tone(freq, dur, type, gain, slideTo = null) {
-  if (!enabled) return;
-  const ac = audioContext();
-  if (!ac) return;
-  const t = ac.currentTime;
-  const osc = ac.createOscillator();
-  const g = ac.createGain();
-  osc.type = type;
-  osc.frequency.setValueAtTime(freq, t);
-  if (slideTo) osc.frequency.exponentialRampToValueAtTime(Math.max(20, slideTo), t + dur);
-  g.gain.setValueAtTime(gain, t);
-  g.gain.exponentialRampToValueAtTime(0.001, t + dur);
-  osc.connect(g);
-  g.connect(ac.destination);
-  osc.start(t);
-  osc.stop(t + dur + 0.02);
+function tone(freq, dur, type, vol, slideTo) {
+  if (muted) return;
+  const ctx = ensureAudio();
+  if (!ctx) return;
+  const t0 = ctx.currentTime;
+  const osc = ctx.createOscillator();
+  const gain = ctx.createGain();
+  osc.type = type || 'sine';
+  osc.frequency.setValueAtTime(freq, t0);
+  if (slideTo) osc.frequency.exponentialRampToValueAtTime(Math.max(20, slideTo), t0 + dur);
+  gain.gain.setValueAtTime(vol || 0.2, t0);
+  gain.gain.exponentialRampToValueAtTime(0.001, t0 + dur);
+  osc.connect(gain); gain.connect(ctx.destination);
+  osc.start(t0); osc.stop(t0 + dur + 0.02);
 }
 
-// A soft wooden knock, scaled by impact power; throttled so a collapse
-// does not become a wall of noise.
-export function playThud(power) {
-  if (!enabled) return;
-  const now = performance.now();
-  if (now - lastThud < 70) return;
-  lastThud = now;
-  const vol = Math.min(0.35, 0.05 + power / 2600);
-  tone(150 + Math.random() * 60, 0.09, 'triangle', vol, 70);
-  tone(90, 0.12, 'sine', vol * 0.8, 45);
+function noiseBurst(dur, vol, lowFreq) {
+  if (muted) return;
+  const ctx = ensureAudio();
+  if (!ctx) return;
+  const t0 = ctx.currentTime;
+  const len = Math.max(1, Math.floor(ctx.sampleRate * dur));
+  const buffer = ctx.createBuffer(1, len, ctx.sampleRate);
+  const data = buffer.getChannelData(0);
+  for (let i = 0; i < len; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / len);
+  const src = ctx.createBufferSource(); src.buffer = buffer;
+  const filter = ctx.createBiquadFilter(); filter.type = 'lowpass'; filter.frequency.value = lowFreq || 500;
+  const gain = ctx.createGain();
+  gain.gain.setValueAtTime(vol || 0.3, t0);
+  gain.gain.exponentialRampToValueAtTime(0.001, t0 + dur);
+  src.connect(filter); filter.connect(gain); gain.connect(ctx.destination);
+  src.start(t0);
 }
 
-export function playPop() {
-  tone(520, 0.08, 'square', 0.12, 880);
-  tone(1040, 0.05, 'sine', 0.06, 1320);
+export function playThud(strength) {
+  const s = Math.max(0, Math.min(1, strength || 0.5));
+  noiseBurst(0.12 + s * 0.1, 0.12 + s * 0.35, 320 + s * 420);
+  tone(90 + s * 40, 0.14, 'sine', 0.18 + s * 0.2, 45);
 }
 
-export function playBlast() {
-  tone(220, 0.5, 'sawtooth', 0.3, 40);
-  tone(90, 0.6, 'sine', 0.35, 30);
-}
+export function playClick() { tone(660, 0.06, 'square', 0.08, 880); }
+
+export function playPop() { tone(320, 0.09, 'sine', 0.16, 640); }
 
 export function playStar() {
-  tone(880, 0.12, 'sine', 0.22);
-  setTimeout(() => tone(1174, 0.14, 'sine', 0.22), 90);
-  setTimeout(() => tone(1568, 0.22, 'sine', 0.22), 180);
+  tone(880, 0.16, 'sine', 0.2);
+  setTimeout(() => tone(1174, 0.2, 'sine', 0.2), 90);
+  setTimeout(() => tone(1568, 0.3, 'sine', 0.22), 180);
 }
 
-export function playWin() {
-  const notes = [523, 659, 784, 1046, 1318];
-  notes.forEach((n, i) => setTimeout(() => tone(n, 0.25, 'triangle', 0.22), i * 110));
+export function playCrash() {
+  noiseBurst(0.35, 0.4, 900);
+  tone(70, 0.3, 'sine', 0.3, 35);
 }

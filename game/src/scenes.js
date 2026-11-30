@@ -1,248 +1,267 @@
-// Tumbleworks scene builders — every preset is a function that drops a
-// ready-made construction into the world and returns what it placed.
-// Scenes are the game's content: tower, bridge, pyramid, dominoes, car,
-// wrecking ball, plus the star targets the challenge scores on.
+// Tumbleworks scenes: one-click preset builders and the five star missions.
+// Every preset builds a complete, playable scene from the physics engine.
 
-import { makeBody, addBody, addRod } from './physics.js';
+import { makeBody, addBody, addConstraint, WORLD_W } from './physics.js';
 
-export const STAR_SPOTS = 5;
+const WOOD = ['#e07a3f', '#d96f32', '#eda15c', '#c96a2e'];
+const PLANK = '#b07a45';
+const DOMINO_COLORS = ['#e63946', '#2a9d8f', '#e9c46a', '#4361ee', '#f3722c'];
 
-export function floorY(world) {
-  return world.height - 46;
+export function spawnBox(world, x, y, size) {
+  const s = size || 46;
+  return addBody(world, makeBody({
+    shape: 'box', x, y, w: s, h: s, mass: s / 46,
+    color: WOOD[Math.floor(Math.random() * WOOD.length)], kind: 'box',
+  }));
 }
 
-export function clearWorld(world) {
-  world.bodies.length = 0;
-  world.joints.length = 0;
-  world.particles.length = 0;
-  world.popups.length = 0;
-  world.shake = 0;
+export function spawnBall(world, x, y, r) {
+  const rad = r || 22;
+  return addBody(world, makeBody({
+    shape: 'circle', x, y, r: rad, mass: 2.0, restitution: 0.62,
+    color: '#e63946', kind: 'ball',
+  }));
 }
 
-export function starBody(world, x, y) {
-  const s = makeBody('circle', x, y, { r: 24, material: 'gold', restitution: 0.4, isStar: true });
-  s.mass = 2.2;
-  s.invMass = 1 / s.mass;
-  addBody(world, s);
-  return s;
+export function spawnPlank(world, x, y, angle) {
+  return addBody(world, makeBody({
+    shape: 'box', x, y, w: 150, h: 16, mass: 1.4, color: PLANK,
+    kind: 'plank', angle: angle || 0, friction: 0.7,
+  }));
 }
 
-export function woodBlock(world, x, y, w = 64, h = 24, angle = 0) {
-  return addBody(world, makeBody('box', x, y, { w, h, angle, material: 'wood', color: 'wood' }));
+export function spawnDomino(world, x, y, colorIdx) {
+  return addBody(world, makeBody({
+    shape: 'box', x, y, w: 16, h: 70, mass: 0.5, friction: 0.7,
+    color: DOMINO_COLORS[(colorIdx || 0) % DOMINO_COLORS.length], kind: 'domino',
+  }));
 }
 
-export function steelBlock(world, x, y, w = 64, h = 24, angle = 0) {
-  return addBody(world, makeBody('box', x, y, { w, h, angle, material: 'steel', color: 'steel', restitution: 0.15 }));
+export function spawnWrecker(world, x, y) {
+  const anchorX = x, anchorY = 60;
+  const ball = addBody(world, makeBody({
+    shape: 'circle', x, y, r: 34, mass: 6, restitution: 0.15,
+    color: '#3a3a3a', kind: 'ball', label: 'wrecker', friction: 0.3,
+  }));
+  addConstraint(world, { type: 'anchor', a: ball, px: anchorX, py: anchorY, rest: Math.hypot(x - anchorX, y - anchorY) });
+  ball.vx = 260;
+  return ball;
 }
 
-export function ball(world, x, y, r = 20, color = 'red') {
-  return addBody(world, makeBody('circle', x, y, { r, material: color, color, restitution: 0.62 }));
+export function spawnCar(world, x, y) {
+  // Wheels touch the ground and sit 2px clear of the body: overlapping
+  // wheels wedge under the body and their constant collision brakes the car.
+  const wheelR = 17;
+  const wheelY = world.groundY - wheelR;
+  const bodyY = wheelY - 34;
+  const body = addBody(world, makeBody({
+    shape: 'box', x: x || 300, y: bodyY, w: 110, h: 30, mass: 3.6,
+    color: '#e63946', kind: 'carbody', friction: 0.4,
+  }));
+  const w1 = addBody(world, makeBody({ shape: 'circle', x: body.x - 34, y: wheelY, r: wheelR, mass: 1, color: '#222', kind: 'wheel', friction: 0.9 }));
+  const w2 = addBody(world, makeBody({ shape: 'circle', x: body.x + 34, y: wheelY, r: wheelR, mass: 1, color: '#222', kind: 'wheel', friction: 0.9 }));
+  addConstraint(world, { type: 'distance', a: body, b: w1, rest: 48 });
+  addConstraint(world, { type: 'distance', a: body, b: w2, rest: 48 });
+  return { body, wheels: [w1, w2] };
 }
 
-// A Jenga-style tower with a golden star on top and stars tucked in its
-// middle floors — the challenge scene and the cover shot.
-export function buildTower(world) {
-  clearWorld(world);
-  const cx = world.width * 0.62;
-  const fy = floorY(world);
-  const placed = [];
-  const rows = 7;
-  for (let r = 0; r < rows; r++) {
-    const y = fy - 12 - r * 26;
-    const horizontal = r % 2 === 0;
-    if (horizontal) {
-      placed.push(woodBlock(world, cx - 46, y, 64, 24));
-      placed.push(woodBlock(world, cx + 46, y, 64, 24));
-      placed.push(steelBlock(world, cx, y, 64, 24));
-    } else {
-      placed.push(woodBlock(world, cx, y - 6, 24, 64));
-      placed.push(woodBlock(world, cx - 52, y - 6, 24, 64));
-      placed.push(woodBlock(world, cx + 52, y - 6, 24, 64));
-    }
-  }
-  const topY = fy - 12 - rows * 26 - 30;
-  placed.push(starBody(world, cx, topY));
-  placed.push(starBody(world, cx - 120, fy - 12 - 3 * 26 - 34));
-  placed.push(starBody(world, cx + 120, fy - 12 - 5 * 26 - 34));
-  // The last two stars sit on small pedestals, never on the floor itself,
-  // so they only score once the player knocks them down.
-  const pedestal = (x) => {
-    woodBlock(world, x, fy - 12, 64, 24);
-    woodBlock(world, x, fy - 38, 64, 24);
-    placed.push(starBody(world, x, fy - 80));
-  };
-  pedestal(cx - 200);
-  pedestal(cx + 200);
-  // A few loose balls waiting to be thrown.
-  ball(world, world.width * 0.12, fy - 20, 22, 'blue');
-  ball(world, world.width * 0.2, fy - 20, 18, 'green');
-  ball(world, world.width * 0.28, fy - 20, 26, 'red');
-  return placed;
-}
+// ---- Presets (each returns a handle the game uses for missions) ----
 
-// A plank bridge slung between two stone pillars, held by rods.
-export function buildBridge(world) {
-  clearWorld(world);
-  const fy = floorY(world);
-  const left = world.width * 0.24, right = world.width * 0.78;
-  const topY = fy - 220;
-  const pillar = (x) => {
-    for (let i = 0; i < 5; i++) {
-      addBody(world, makeBody('box', x, fy - 24 - i * 46, {
-        w: 70, h: 44, material: 'stone', color: 'stone', restitution: 0.1,
-      }));
-    }
-  };
-  pillar(left);
-  pillar(right);
-  // Anchor planks across the gap, chained by rods.
-  let prev = null;
-  const n = 9;
-  for (let i = 0; i < n; i++) {
-    const x = left + 46 + ((right - left - 92) * i) / (n - 1);
-    const plank = addBody(world, makeBody('box', x, topY, {
-      w: 74, h: 16, material: 'wood', color: 'wood', restitution: 0.2,
-    }));
-    if (prev) addRod(world, prev, plank, 34, 0, -34, 0, 0.9);
-    prev = plank;
-  }
-  starBody(world, (left + right) / 2, topY - 60);
-  starBody(world, left + 60, topY - 110);
-  ball(world, world.width * 0.1, fy - 20, 24, 'red');
-  ball(world, world.width * 0.88, fy - 20, 20, 'blue');
-  return [];
-}
-
-// A pyramid of crates with a star on the peak.
-export function buildPyramid(world) {
-  clearWorld(world);
-  const cx = world.width * 0.55;
-  const fy = floorY(world);
-  const colors = ['wood', 'steel', 'stone', 'red', 'green'];
-  const rows = 5;
-  for (let r = 0; r < rows; r++) {
-    const count = rows - r;
-    const y = fy - 22 - r * 46;
+export function buildStarTower(world) {
+  const cx = 640, baseY = world.groundY;
+  const size = 52, gap = 2, step = size + gap;
+  // Stepped pyramid [5,3,3,1]: every box sits squarely on exactly one box
+  // below it, so the tower stands still until the player knocks it down.
+  const rows = [5, 3, 3, 1];
+  let placed = 0;
+  rows.forEach((count, row) => {
+    const y = baseY - size / 2 - row * step;
     for (let i = 0; i < count; i++) {
-      const x = cx + (i - (count - 1) / 2) * 68;
-      const c = colors[(r + i) % colors.length];
-      addBody(world, makeBody('box', x, y, {
-        w: 64, h: 42, material: c, color: c, restitution: 0.2,
-      }));
+      const x = cx + (i - (count - 1) / 2) * step;
+      spawnBox(world, x, y, size);
+      placed++;
+    }
+  });
+  // A plank cap and the golden star on top.
+  const topY = baseY - rows.length * step;
+  spawnPlank(world, cx, topY - 10, 0);
+  const star = addBody(world, makeBody({
+    shape: 'circle', x: cx, y: topY - 52, r: 24,
+    mass: 0.4, color: '#ffd166', kind: 'star', label: 'star', restitution: 0.4,
+  }));
+  return { name: 'tower', towerBlocks: placed, star };
+}
+
+export function buildBridge(world) {
+  const leftX = 300, rightX = 980, deckY = world.groundY - 150;
+  // Two support towers.
+  for (const sx of [leftX, rightX]) {
+    for (let r = 0; r < 3; r++) spawnBox(world, sx, world.groundY - 26 - r * 54, 52);
+  }
+  // Plank deck across the gap.
+  for (let i = 0; i < 6; i++) {
+    spawnPlank(world, leftX + 40 + i * 108, deckY, 0);
+  }
+  // A ball waiting on the left bank, ready to roll across.
+  const ball = spawnBall(world, 210, deckY - 60, 22);
+  ball.color = '#4361ee';
+  return { name: 'bridge', ball, deckY, goalX: 1000 };
+}
+
+export function buildPyramid(world) {
+  const cx = 640, size = 50, step = size + 2;
+  // Aligned columns [6,4,2]: each box rests on exactly one box below.
+  const rows = [6, 4, 2];
+  let placed = 0;
+  rows.forEach((count, row) => {
+    const y = world.groundY - size / 2 - row * step;
+    for (let i = 0; i < count; i++) {
+      spawnBox(world, cx + (i - (count - 1) / 2) * step, y, size);
+      placed++;
+    }
+  });
+  spawnBall(world, 200, world.groundY - 120, 24);
+  return { name: 'pyramid', blocks: placed };
+}
+
+export function buildDominoRun(world) {
+  const startX = 180, y = world.groundY - 35;
+  const tiles = [];
+  for (let i = 0; i < 14; i++) tiles.push(spawnDomino(world, startX + i * 42, y, i));
+  // A spare ball waiting on flat ground: the preset sits still until
+  // the player rolls the ball at the first tile.
+  const ball = spawnBall(world, 100, world.groundY - 60, 20);
+  ball.color = '#f3722c';
+  return { name: 'domino', tiles, ball };
+}
+
+export function buildWreckerCar(world) {
+  const car = spawnCar(world, 320);
+  const cx = 820, size = 50, step = size + 2;
+  let placed = 0;
+  for (const [row, count] of [[0, 4], [1, 4], [2, 2]]) {
+    const y = world.groundY - size / 2 - row * step;
+    for (let i = 0; i < count; i++) {
+      const b = spawnBox(world, cx + (i - (count - 1) / 2) * step, y, size);
+      b.friction = 0.35;
+      placed++;
     }
   }
-  starBody(world, cx, fy - 22 - rows * 46 - 40);
-  starBody(world, cx - 220, fy - 26);
-  ball(world, world.width * 0.12, fy - 20, 26, 'blue');
-  return [];
+  spawnWrecker(world, 640, 260);
+  return { name: 'car', car, stackBlocks: placed, stackX: cx };
 }
 
-// A domino run: a line of thin blocks, a ramp, and a ball to start it.
-export function buildDomino(world) {
-  clearWorld(world);
-  const fy = floorY(world);
-  let x = world.width * 0.12;
-  for (let i = 0; i < 14; i++) {
-    addBody(world, makeBody('box', x, fy - 34, {
-      w: 14, h: 68, material: 'red', color: i % 2 ? 'red' : 'blue', restitution: 0.25,
-    }));
-    x += 52;
+export function buildWreckerScene(world) {
+  // A block stack in range of the chained wrecker ball: the ball hangs
+  // from an anchor at x=480 on a 260px chain and swings straight through
+  // the stack at x=700. Spare balls sit on the ground to throw.
+  const cx = 700, size = 50, step = size + 2;
+  let placed = 0;
+  for (const [row, count] of [[0, 4], [1, 4], [2, 2]]) {
+    const y = world.groundY - size / 2 - row * step;
+    for (let i = 0; i < count; i++) {
+      const b = spawnBox(world, cx + (i - (count - 1) / 2) * step, y, size);
+      b.friction = 0.35;
+      placed++;
+    }
   }
-  // Ramp up to a platform, then a second row falling the other way.
-  const ramp = addBody(world, makeBody('box', x + 90, fy - 90, {
-    w: 180, h: 16, angle: -0.42, material: 'steel', color: 'steel', fixed: true,
+  const star = addBody(world, makeBody({
+    shape: 'circle', x: cx, y: world.groundY - 4 * (size + 2) - 46, r: 24,
+    mass: 0.4, color: '#ffd166', kind: 'star', label: 'star', restitution: 0.4,
   }));
-  void ramp;
-  const platform = addBody(world, makeBody('box', x + 220, fy - 150, {
-    w: 200, h: 18, material: 'wood', color: 'wood', fixed: true,
-  }));
-  void platform;
-  starBody(world, x + 220, fy - 190);
-  ball(world, x + 40, fy - 260, 22, 'green');
-  ball(world, world.width * 0.06, fy - 20, 20, 'red');
-  return [];
-}
-
-// A driveable car: wooden chassis on two wheels, pinned by rods.
-// Arrow keys spin the wheels; it can climb the ramp and smash towers.
-export function buildCar(world, x = null, y = null) {
-  const fy = floorY(world);
-  const cx = x ?? world.width * 0.2;
-  const cy = y ?? fy - 60;
-  const chassis = addBody(world, makeBody('box', cx, cy - 26, {
-    w: 150, h: 30, material: 'red', color: 'red', restitution: 0.2,
-  }));
-  const wheelL = addBody(world, makeBody('circle', cx - 48, cy + 6, {
-    r: 26, material: 'rubber', color: 'rubber', restitution: 0.3, isWheel: true,
-  }));
-  const wheelR = addBody(world, makeBody('circle', cx + 48, cy + 6, {
-    r: 26, material: 'rubber', color: 'rubber', restitution: 0.3, isWheel: true,
-  }));
-  addRod(world, chassis, wheelL, -48, 12, 0, 0, 1);
-  addRod(world, chassis, wheelR, 48, 12, 0, 0, 1);
-  chassis.isCar = true;
-  wheelL.isWheel = true;
-  wheelR.isWheel = true;
-  world.car = { chassis, wheelL, wheelR };
-  return [chassis, wheelL, wheelR];
-}
-
-// A wrecking ball on a chain from a crane arm, mid-swing.
-export function buildWrecker(world) {
-  clearWorld(world);
-  const fy = floorY(world);
-  const anchorX = world.width * 0.5, anchorY = 110;
-  // Crane mast and arm (fixed).
-  addBody(world, makeBody('box', world.width * 0.5, 60, {
-    w: 420, h: 18, material: 'steel', color: 'steel', fixed: true,
-  }));
-  addBody(world, makeBody('box', world.width * 0.5 - 190, 150, {
-    w: 22, h: 180, material: 'steel', color: 'steel', fixed: true,
-  }));
-  const ballBody = addBody(world, makeBody('circle', anchorX + 190, 300, {
-    r: 44, material: 'steel', color: 'steel', restitution: 0.25,
-  }));
-  ballBody.isWrecker = true;
-  // Chain: anchor -> links -> ball.
-  let prev = { x: anchorX, y: anchorY, fixed: true, invMass: 0 };
-  const links = 5;
-  for (let i = 1; i <= links; i++) {
-    const t = i / links;
-    const link = addBody(world, makeBody('circle', anchorX + 190 * t, anchorY + (300 - anchorY) * t, {
-      r: 7, material: 'steel', color: 'steel', restitution: 0.1,
-    }));
-    link.mass = 0.4;
-    link.invMass = 1 / 0.4;
-    addRod(world, prev, link, 0, 0, 0, 0, 1);
-    prev = link;
-  }
-  addRod(world, prev, ballBody, 0, 0, 0, 0, 1);
-  ballBody.vx = 320;
-  world.wrecker = ballBody;
-  // A small tower to smash.
-  const cx = world.width * 0.82;
-  for (let r = 0; r < 5; r++) {
-    const y = fy - 12 - r * 26;
-    woodBlock(world, cx - 40, y, 64, 24);
-    woodBlock(world, cx + 40, y, 64, 24);
-  }
-  starBody(world, cx, fy - 12 - 5 * 26 - 30);
-  return [];
+  spawnWrecker(world, 480, 320);
+  spawnBall(world, 200, world.groundY - 60, 22);
+  spawnBall(world, 300, world.groundY - 60, 22).color = '#2a9d8f';
+  return { name: 'wrecker', stackBlocks: placed, star, stackX: cx };
 }
 
 export const PRESETS = {
-  tower: buildTower,
+  wrecker: buildWreckerScene,
+  tower: buildStarTower,
   bridge: buildBridge,
   pyramid: buildPyramid,
-  domino: buildDomino,
-  car: (world) => { clearWorld(world); buildCar(world); return []; },
-  wrecker: buildWrecker,
+  domino: buildDominoRun,
+  car: buildWreckerCar,
 };
 
-// A lively default scene so the first paint already shows a sandbox in play.
-export function buildOpening(world) {
-  buildTower(world);
-  const fy = floorY(world);
-  ball(world, world.width * 0.42, fy - 260, 20, 'green');
-  ball(world, world.width * 0.5, fy - 320, 16, 'blue');
+// ---- Star missions ----
+
+export const MISSIONS = [
+  {
+    id: 'topple', title: 'Topple the Star Tower',
+    text: 'Knock down the tower — 6+ blocks must fall or tip over.',
+    hint: 'Preset: Star Tower, then fling a ball or swing the wrecker.',
+  },
+  {
+    id: 'domino', title: 'Domino Run',
+    text: 'Knock down all 14 domino tiles in one run.',
+    hint: 'Preset: Domino Run, then tip the first tile with the ball.',
+  },
+  {
+    id: 'bridge', title: 'Cross the Bridge',
+    text: 'Roll a ball across the plank bridge into the GOAL zone.',
+    hint: 'Preset: Bridge, then grab the blue ball and roll it right.',
+  },
+  {
+    id: 'wrecker', title: 'Wrecker Car Smash',
+    text: 'Drive the wrecker car into the stack and knock 4+ blocks loose.',
+    hint: 'Preset: Wrecker Car, then hold → to drive right.',
+  },
+  {
+    id: 'stack', title: 'Sky-High Stack',
+    text: 'Stack 6 boxes so the top one rests above the yellow line.',
+    hint: 'Use the Box tool — grab and place them gently.',
+  },
+];
+
+export function missionProgress(missionId, world, scene, session) {
+  const sceneName = session.sceneName || '';
+  const needsScene = { topple: 'tower', domino: 'domino', bridge: 'bridge', wrecker: 'car' };
+  if (needsScene[missionId] && sceneName !== needsScene[missionId] && !(missionId === 'wrecker' && sceneName === 'wrecker')) {
+    const presetName = { topple: 'Star Tower', domino: 'Domino Run', bridge: 'Bridge', wrecker: 'Wrecker Car' }[missionId];
+    return { done: false, label: `load the ${presetName} preset` };
+  }
+  const dyn = world.bodies.filter((b) => !b.static);
+  if (missionId === 'topple') {
+    const boxes = dyn.filter((b) => b.kind === 'box');
+    const fallen = boxes.filter((b) => {
+      const s0 = session.startPos && session.startPos.get(b.id);
+      const moved = s0
+        ? (Math.abs(b.x - s0[0]) > 60 || Math.abs(b.y - s0[1]) > 60)
+        : Math.abs(b.x - 640) > 220;
+      return moved || Math.abs(b.angle) > 0.5;
+    }).length;
+    return { done: fallen >= 6, label: `${fallen}/6 blocks down` };
+  }
+  if (missionId === 'domino') {
+    const tiles = dyn.filter((b) => b.kind === 'domino');
+    const down = tiles.filter((b) => {
+      const s0 = session.startPos && session.startPos.get(b.id);
+      const moved = s0 ? Math.abs(b.x - s0[0]) > 25 : false;
+      return Math.abs(b.angle) > 0.3 || b.y > world.groundY - 8 || moved;
+    }).length;
+    return { done: tiles.length >= 10 && down >= tiles.length, label: `${down}/${tiles.length || 14} tiles down` };
+  }
+  if (missionId === 'bridge') {
+    const balls = dyn.filter((b) => b.kind === 'ball' && b.label !== 'wrecker');
+    const crossed = balls.some((b) => b.x > 1000 && b.y < world.groundY - 40);
+    return { done: crossed, label: crossed ? 'ball reached the GOAL!' : 'roll a ball past x=1000' };
+  }
+  if (missionId === 'wrecker') {
+    const stackX = (session.scene && session.scene.stackX) || 700;
+    const boxes = dyn.filter((b) => b.kind === 'box');
+    const moved = boxes.filter((b) => Math.abs(b.x - stackX) > 90 || Math.abs(b.angle) > 0.6).length;
+    session.wreckerKnocked = Math.max(session.wreckerKnocked || 0, moved);
+    return { done: moved >= 4, label: `${moved}/4 blocks smashed` };
+  }
+  // (stack position comes from session.scene.stackX; see onImpact in main.js)
+  if (missionId === 'stack') {
+    // Only boxes the player placed themselves count — a preset's own
+    // boxes (recorded in startPos) must not fake progress.
+    const boxes = dyn.filter((b) => b.kind === 'box' && b.sleeping && !(session.startPos && session.startPos.has(b.id)));
+    const high = boxes.filter((b) => b.y < world.groundY - 230).length;
+    const top = boxes.length ? Math.min(...boxes.map((b) => b.y)) : world.groundY;
+    return { done: high >= 1 && boxes.length >= 6, label: `${boxes.length}/6 stacked · top ${Math.round(world.groundY - top)}px high` };
+  }
+  return { done: false, label: '' };
 }
